@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Habits" />
+  <meta name="theme-color" content="#0e0e1a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <title>Daily Habits</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0e0e1a; }
+    ::-webkit-scrollbar { display: none; }
+    #root { height: 100%; }
+    .habit-row { transition: all 0.2s ease; -webkit-tap-highlight-color: transparent; }
+    .habit-row:active { transform: scale(0.98); }
+    .cal-box { transition: all 0.15s; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .cal-box:active { transform: scale(0.9); }
+    .add-btn { transition: all 0.2s; -webkit-tap-highlight-color: transparent; }
+    .add-btn:active { transform: scale(0.9); }
+    .modal-bg { animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+    .modal-box { animation: slideUp 0.25s ease; }
+    @keyframes slideUp { from{transform:translateY(30px);opacity:0} to{transform:translateY(0);opacity:1} }
+    input:focus { outline: none; }
+    .toggle-btn { transition: transform 0.2s ease; -webkit-tap-highlight-color: transparent; }
+    .toggle-btn:active { transform: scale(0.82) !important; }
+    button { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+    function getToday() { return new Date().toISOString().split("T")[0]; }
+    function getDayLabel(s) { const d = new Date(s+"T00:00:00"); return DAYS[d.getDay()===0?6:d.getDay()-1]; }
+    function getLast14Days() {
+      return Array.from({length:14},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(13-i));return d.toISOString().split("T")[0];});
+    }
+    function getColor(pct, dark) {
+      if(pct===null||pct===undefined) return {bg:dark?"#1a1a2e":"#f0f0f5",text:dark?"#444":"#bbb"};
+      if(pct===0) return {bg:dark?"#1a1a2e":"#f0f0f5",text:dark?"#555":"#bbb"};
+      if(pct<40) return {bg:dark?"#3d1a1a":"#fdeaea",text:dark?"#e05555":"#d04040"};
+      if(pct<70) return {bg:dark?"#3d2d0a":"#fdf3e0",text:dark?"#f0a030":"#c07010"};
+      if(pct<100) return {bg:dark?"#0d2d1a":"#e6faf2",text:dark?"#30d980":"#1a9955"};
+      return {bg:dark?"#0a1f3d":"#e0eeff",text:dark?"#5ab4ff":"#2277dd"};
+    }
+
+    const defaultHabits = ["Morning workout","Read 30 min","Study / School","Meditate","No junk food","Sleep by 11pm","Journaling"];
+
+    function App() {
+      const today = getToday();
+      const [dark, setDark] = useState(true);
+      const [allData, setAllData] = useState(() => {
+        try { const s=localStorage.getItem("habitData"); return s?JSON.parse(s):{}; } catch { return {}; }
+      });
+      const [showAddModal, setShowAddModal] = useState(false);
+      const [newHabitName, setNewHabitName] = useState("");
+      const [selectedDay, setSelectedDay] = useState(today);
+
+      function getPrevDay(ds) { const d=new Date(ds+"T00:00:00"); d.setDate(d.getDate()-1); return d.toISOString().split("T")[0]; }
+
+      useEffect(() => {
+        setAllData(prev => {
+          if(prev[today]) return prev;
+          const habits = prev[getPrevDay(today)]?.habits?.map(h=>({...h,done:false}))
+            || defaultHabits.map((name,i)=>({id:i+1,name,done:false}));
+          return {...prev,[today]:{habits}};
+        });
+      }, [today]);
+
+      useEffect(() => { try{localStorage.setItem("habitData",JSON.stringify(allData));}catch{} }, [allData]);
+
+      function getDayData(d) { return allData[d]||{habits:[]}; }
+      function getPct(d) {
+        const x=getDayData(d);
+        if(!x.habits||x.habits.length===0) return null;
+        return Math.round(x.habits.filter(h=>h.done).length/x.habits.length*100);
+      }
+
+      const habits = getDayData(selectedDay).habits||[];
+      const donePct = getPct(selectedDay);
+
+      function toggleHabit(id) {
+        setAllData(prev=>{const d={...prev[selectedDay]};d.habits=d.habits.map(h=>h.id===id?{...h,done:!h.done}:h);return{...prev,[selectedDay]:d};});
+      }
+      function removeHabit(id) {
+        setAllData(prev=>{const d={...prev[selectedDay]};d.habits=d.habits.filter(h=>h.id!==id);return{...prev,[selectedDay]:d};});
+      }
+      function addHabit() {
+        if(!newHabitName.trim()) return;
+        setAllData(prev=>{const d={...(prev[selectedDay]||{habits:[]})};d.habits=[...(d.habits||[]),{id:Date.now(),name:newHabitName.trim(),done:false}];return{...prev,[selectedDay]:d};});
+        setNewHabitName(""); setShowAddModal(false);
+      }
+
+      const last14 = getLast14Days();
+      const scoreColor = getColor(donePct, dark);
+      const t = {
+        bg: dark?"#0e0e1a":"#f7f7fc",
+        header: dark?"linear-gradient(135deg,#12122a 0%,#1a1a3a 100%)":"linear-gradient(135deg,#ffffff 0%,#f0f0fa 100%)",
+        headerBorder: dark?"#ffffff0f":"#e0e0ee",
+        label: dark?"#555570":"#aaaacc",
+        title: dark?"#fff":"#111122",
+        sub: dark?"#88889a":"#9999bb",
+        progressBg: dark?"#ffffff0f":"#e0e0ee",
+        habitBg: dark?"#13132a":"#ffffff",
+        habitBgDone: dark?"#0a1f3d":"#e8f3ff",
+        habitBorder: dark?"#ffffff08":"#e8e8f4",
+        habitBorderDone: dark?"#5ab4ff33":"#2277dd33",
+        habitText: dark?"#c8c8da":"#222233",
+        habitTextDone: dark?"#5ab4ff":"#2277dd",
+        checkBorder: dark?"#33334a":"#ccccdd",
+        checkBg: dark?"#5ab4ff":"#2277dd",
+        minusColor: dark?"#333350":"#ccccdd",
+        calSelected: dark?"#ffffff15":"#ffffff",
+        calSelectedBorder: dark?"#5ab4ff":"#2277dd",
+        modalBg: dark?"#16162c":"#ffffff",
+        modalOverlay: dark?"#00000088":"#00000044",
+        modalHandle: dark?"#ffffff15":"#e0e0ee",
+        inputBg: dark?"#0e0e1a":"#f7f7fc",
+        inputBorder: dark?"#ffffff10":"#e0e0ee",
+        inputColor: dark?"#e8e8f0":"#111122",
+        btnGrad: dark?"linear-gradient(135deg,#3a7bd5,#5ab4ff)":"linear-gradient(135deg,#2277dd,#5ab4ff)",
+        accent: dark?"#5ab4ff":"#2277dd",
+        accentBg: dark?"#5ab4ff22":"#2277dd18",
+        accentBorder: dark?"#5ab4ff44":"#2277dd33",
+        toggleBg: dark?"#1e1e38":"#ececf8",
+        toggleBorder: dark?"#ffffff10":"#dcdcee",
+      };
+
+      return (
+        <div style={{minHeight:"100vh",background:t.bg,fontFamily:"'DM Sans',sans-serif",color:t.title,maxWidth:420,margin:"0 auto",padding:"0 0 40px 0",position:"relative",overflowX:"hidden",transition:"background 0.3s,color 0.3s"}}>
+
+          {/* Header */}
+          <div style={{background:t.header,padding:"env(safe-area-inset-top, 52px) 24px 28px",paddingTop:"max(52px, calc(env(safe-area-inset-top) + 16px))",borderBottom:`1px solid ${t.headerBorder}`,position:"relative",overflow:"hidden",transition:"background 0.3s"}}>
+            <div style={{position:"absolute",top:-40,right:-40,width:160,height:160,background:`radial-gradient(circle,${t.accent}18 0%,transparent 70%)`,borderRadius:"50%"}}/>
+
+            <div className="toggle-btn" onClick={()=>setDark(d=>!d)} style={{position:"absolute",top:18,right:20,width:30,height:30,borderRadius:"50%",background:t.toggleBg,border:`1px solid ${t.toggleBorder}`,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",fontSize:14,userSelect:"none"}}>
+              {dark?"🌙":"☀️"}
+            </div>
+
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+              <div>
+                <p style={{fontSize:11,letterSpacing:3,color:t.accent,textTransform:"uppercase",fontFamily:"'Space Mono',monospace",marginBottom:6}}>Daily Score</p>
+                <h1 style={{fontSize:32,fontWeight:700,color:t.title,lineHeight:1.1}}>
+                  {selectedDay===today?"Today":getDayLabel(selectedDay)+" "+selectedDay.slice(5)}
+                </h1>
+                <p style={{fontSize:13,color:t.sub,marginTop:4}}>{habits.length} habits tracked</p>
+              </div>
+              <div style={{background:scoreColor.bg,border:`2px solid ${scoreColor.text}33`,borderRadius:18,padding:"12px 18px",textAlign:"center",minWidth:80,marginTop:8}}>
+                <p style={{fontSize:30,fontWeight:700,color:scoreColor.text,fontFamily:"'Space Mono',monospace",lineHeight:1}}>{donePct!==null?donePct:"—"}</p>
+                <p style={{fontSize:10,color:scoreColor.text+"aa",letterSpacing:2,marginTop:2}}>SCORE</p>
+              </div>
+            </div>
+
+            {habits.length>0&&(
+              <div style={{marginTop:20}}>
+                <div style={{background:t.progressBg,borderRadius:99,height:6,overflow:"hidden"}}>
+                  <div style={{height:"100%",width:`${donePct}%`,background:donePct===100?"linear-gradient(90deg,#30d980,#5ab4ff)":"linear-gradient(90deg,#f0a030,#f06060)",borderRadius:99,transition:"width 0.5s ease"}}/>
+                </div>
+                <p style={{fontSize:11,color:t.label,marginTop:6}}>{habits.filter(h=>h.done).length} of {habits.length} complete</p>
+              </div>
+            )}
+          </div>
+
+          {/* Calendar */}
+          <div style={{padding:"20px 20px 0",overflowX:"auto"}}>
+            <p style={{fontSize:10,letterSpacing:3,color:t.label,textTransform:"uppercase",fontFamily:"'Space Mono',monospace",marginBottom:12}}>History</p>
+            <div style={{display:"flex",gap:8,paddingBottom:4}}>
+              {last14.map(date=>{
+                const pct=getPct(date);
+                const col=getColor(pct,dark);
+                const isSel=date===selectedDay;
+                return(
+                  <div key={date} className="cal-box" onClick={()=>setSelectedDay(date)} style={{flexShrink:0,width:46,borderRadius:12,background:isSel?t.calSelected:col.bg,border:isSel?`2px solid ${t.calSelectedBorder}`:`1.5px solid ${col.text}22`,padding:"10px 4px",textAlign:"center"}}>
+                    <p style={{fontSize:9,color:t.label,letterSpacing:1,textTransform:"uppercase",marginBottom:6}}>{getDayLabel(date)}</p>
+                    <p style={{fontSize:13,fontWeight:700,color:col.text,fontFamily:"'Space Mono',monospace"}}>{pct!==null?pct+"%":"·"}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Habits */}
+          <div style={{padding:"24px 20px 0"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+              <p style={{fontSize:10,letterSpacing:3,color:t.label,textTransform:"uppercase",fontFamily:"'Space Mono',monospace"}}>Habits</p>
+              <button className="add-btn" onClick={()=>setShowAddModal(true)} style={{width:32,height:32,borderRadius:99,background:t.accentBg,border:`1.5px solid ${t.accentBorder}`,color:t.accent,fontSize:20,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+            </div>
+
+            {habits.length===0&&(
+              <div style={{textAlign:"center",padding:"40px 20px",color:t.label}}>
+                <p style={{fontSize:32,marginBottom:12}}>✦</p>
+                <p style={{fontSize:14}}>No habits yet. Tap + to add one.</p>
+              </div>
+            )}
+
+            <div style={{display:"flex",flexDirection:"column",gap:10}}>
+              {habits.map(h=>(
+                <div key={h.id} className="habit-row" onClick={()=>toggleHabit(h.id)} style={{display:"flex",alignItems:"center",gap:14,background:h.done?t.habitBgDone:t.habitBg,border:`1.5px solid ${h.done?t.habitBorderDone:t.habitBorder}`,borderRadius:16,padding:"16px 16px",cursor:"pointer",transition:"all 0.2s"}}>
+                  <div style={{width:26,height:26,borderRadius:8,flexShrink:0,background:h.done?t.checkBg:"transparent",border:`2px solid ${h.done?t.checkBg:t.checkBorder}`,display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.2s",fontSize:14,color:"#fff"}}>
+                    {h.done&&"✓"}
+                  </div>
+                  <p style={{flex:1,fontSize:15,fontWeight:500,color:h.done?t.habitTextDone:t.habitText,transition:"color 0.2s"}}>{h.name}</p>
+                  {selectedDay===today&&(
+                    <button onClick={e=>{e.stopPropagation();removeHabit(h.id);}} style={{width:24,height:24,borderRadius:99,background:"transparent",border:"none",color:t.minusColor,fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>−</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Modal */}
+          {showAddModal&&(
+            <div className="modal-bg" onClick={()=>setShowAddModal(false)} style={{position:"fixed",inset:0,background:t.modalOverlay,display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:100}}>
+              <div className="modal-box" onClick={e=>e.stopPropagation()} style={{background:t.modalBg,border:`1.5px solid ${t.headerBorder}`,borderRadius:"28px 28px 0 0",padding:"32px 24px 48px",width:"100%",maxWidth:420}}>
+                <div style={{width:40,height:4,background:t.modalHandle,borderRadius:99,margin:"0 auto 28px"}}/>
+                <p style={{fontSize:11,letterSpacing:3,color:t.accent,textTransform:"uppercase",fontFamily:"'Space Mono',monospace",marginBottom:8}}>New Habit</p>
+                <h2 style={{fontSize:22,fontWeight:700,marginBottom:24,color:t.title}}>What will you track?</h2>
+                <input autoFocus value={newHabitName} onChange={e=>setNewHabitName(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addHabit()} placeholder="e.g. Morning workout..." style={{width:"100%",padding:"16px 18px",background:t.inputBg,border:`1.5px solid ${t.inputBorder}`,borderRadius:14,color:t.inputColor,fontSize:16,fontFamily:"'DM Sans',sans-serif",marginBottom:16}}/>
+                <button onClick={addHabit} style={{width:"100%",padding:"16px",background:t.btnGrad,border:"none",borderRadius:14,color:"#fff",fontSize:16,fontWeight:600,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>Add Habit</button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+  </script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
